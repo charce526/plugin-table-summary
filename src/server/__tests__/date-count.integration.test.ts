@@ -1,9 +1,11 @@
 import { Database } from '@nocobase/database';
+import type { FieldOptions } from '@nocobase/database';
+import { FormulaField } from '@nocobase/plugin-field-formula/dist/server/formula-field';
 import { randomBytes } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { aggregateTableSummary } from '../aggregate';
 
-describe('date non-empty counts with a real NocoBase repository', () => {
+describe('summaries with a real NocoBase repository', () => {
   const tableName = `summary_count_test_${randomBytes(6).toString('hex')}`;
   let database: Database;
   let collection: any;
@@ -22,6 +24,7 @@ describe('date non-empty counts with a real NocoBase repository', () => {
       password: process.env.DB_PASSWORD,
       logging: false,
     });
+    database.registerFieldTypes({ formula: FormulaField });
     collection = database.collection({
       name: tableName,
       timestamps: false,
@@ -30,6 +33,13 @@ describe('date non-empty counts with a real NocoBase repository', () => {
         { name: 'recordedOn', type: 'dateOnly' },
         { name: 'active', type: 'boolean' },
         { name: 'amount', type: 'double' },
+        {
+          name: 'subtotal',
+          type: 'formula',
+          dataType: 'double',
+          engine: 'math.js',
+          expression: '{{active}} ? 2.5 : 4.5',
+        } as unknown as FieldOptions,
         { name: 'label', type: 'string' },
         { name: 'flag', type: 'boolean' },
       ],
@@ -55,7 +65,7 @@ describe('date non-empty counts with a real NocoBase repository', () => {
   async function summarize(field: string, operation = 'countNonEmpty', filter: any = { active: true }) {
     const ctx: any = {
       action: { params: { filter, summary: [{ field, operation, key: `${operation}:${field}` }] } },
-      permission: { can: { params: { fields: ['recordedAt', 'recordedOn', 'active', 'amount', 'label', 'flag'] } } },
+      permission: { can: { params: { fields: ['recordedAt', 'recordedOn', 'active', 'amount', 'subtotal', 'label', 'flag'] } } },
       database,
       getCurrentRepository: () => collection.repository,
       throw: (status: number, message: string) => { throw Object.assign(new Error(message), { status }); },
@@ -98,5 +108,10 @@ describe('date non-empty counts with a real NocoBase repository', () => {
     expect(await summarize('amount', 'average')).toBe(2);
     expect(await summarize('label')).toBe(2);
     expect(await summarize('flag')).toBe(2);
+  });
+
+  it('sums stored numeric formula results within the data filter', async () => {
+    expect(await summarize('subtotal', 'sum')).toBe(7.5);
+    expect(await summarize('subtotal', 'sum', {})).toBe(12);
   });
 });

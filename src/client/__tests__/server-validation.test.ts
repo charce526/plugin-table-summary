@@ -13,6 +13,9 @@ function setup(summary: any) {
       getField: (name: string) => ({
         amount: { name, type: 'decimal' },
         date: { name, type: 'date' },
+        formulaAmount: { name, type: 'formula', dataType: DataTypes.DOUBLE, options: { dataType: 'double' } },
+        formulaDate: { name, type: 'formula', dataType: DataTypes.DATE(3), options: { dataType: 'date' } },
+        formulaText: { name, type: 'formula', dataType: DataTypes.STRING, options: { dataType: 'string' } },
         title: { name, type: 'string' },
       })[name],
     },
@@ -21,7 +24,7 @@ function setup(summary: any) {
   };
   const ctx: any = {
     action: { params: { summary, filter: { status: 'active' } } },
-    permission: { can: { params: { fields: ['amount', 'date', 'title'] } } },
+    permission: { can: { params: { fields: ['amount', 'date', 'formulaAmount', 'formulaDate', 'formulaText', 'title'] } } },
     getCurrentRepository: () => repository,
     throw: (status: number, message: string) => { throw Object.assign(new Error(message), { status }); },
   };
@@ -38,6 +41,7 @@ describe('server summary validation and SQL aggregation', () => {
     [{ field: 'a.b.c.d.e', operation: 'sum' }],
     [{ field: 'title', operation: 'sum' }],
     [{ field: 'date', operation: 'average' }],
+    [{ field: 'formulaText', operation: 'sum' }],
   ].map((summary) => ({ summary })))('rejects malformed or unsupported configurations %# before querying', async ({ summary }) => {
     const { ctx, repository } = setup(summary);
     await expect(aggregateTableSummary(ctx)).rejects.toMatchObject({ status: 400 });
@@ -80,5 +84,17 @@ describe('server summary validation and SQL aggregation', () => {
     repository.aggregate.mockResolvedValueOnce('1234.50').mockResolvedValueOnce(0).mockResolvedValueOnce('2026-11-26');
     await aggregateTableSummary(ctx);
     expect(ctx.body).toEqual({ 'sum:amount': '1234.50', 'min:amount': 0, 'max:date': '2026-11-26' });
+  });
+
+  it.each([
+    ['formulaAmount', 'sum', 'sum'],
+    ['formulaAmount', 'average', 'avg'],
+    ['formulaDate', 'max', 'max'],
+  ])('aggregates %s as a stored %s formula field', async (field, operation, method) => {
+    const { ctx, repository } = setup([{ field, operation, key: `${operation}:${field}` }]);
+    await aggregateTableSummary(ctx);
+    expect(repository.aggregate).toHaveBeenCalledWith(expect.objectContaining({
+      method, field, filter: ctx.action.params.filter, context: ctx,
+    }));
   });
 });

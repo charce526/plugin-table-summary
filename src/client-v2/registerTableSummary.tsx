@@ -166,6 +166,11 @@ export function registerTableSummaryV2() {
           const type = String(field?.type || field?.options?.type || '');
           const numeric = ['integer', 'bigInt', 'float', 'double', 'decimal', 'real', 'number'].includes(type);
           const date = ['date', 'dateOnly', 'datetime', 'timestamp'].includes(type);
+          const formulaStorage = String(field?.dataType || field?.options?.dataType || '');
+          const formulaNumeric = type === 'formula' && ['integer', 'bigInt', 'double', 'decimal'].includes(formulaStorage);
+          const formulaDate = type === 'formula' && formulaStorage === 'date';
+          const allowSumAverage = numeric || formulaNumeric;
+          const allowMaxMin = numeric || date || formulaDate;
           return {
             type: 'select',
             key: 'operation',
@@ -174,13 +179,13 @@ export function registerTableSummaryV2() {
                 { label: tProp(ctx, 'None'), value: 'none' },
                 { label: tProp(ctx, 'Count'), value: 'count' },
                 { label: tProp(ctx, 'Count non-empty'), value: 'countNonEmpty' },
-                ...(numeric
+                ...(allowSumAverage
                   ? [
                       { label: tProp(ctx, 'Sum'), value: 'sum' },
                       { label: tProp(ctx, 'Average'), value: 'average' },
                     ]
                   : []),
-                ...(numeric || date
+                ...(allowMaxMin
                   ? [
                       { label: tProp(ctx, 'Maximum'), value: 'max' },
                       { label: tProp(ctx, 'Minimum'), value: 'min' },

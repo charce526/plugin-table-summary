@@ -6,6 +6,7 @@ import { aggregateRelations, resolveSummaryPath } from './relations';
 const OPERATIONS = new Set<SummaryFunction>(['count', 'countNonEmpty', 'sum', 'average', 'max', 'min']);
 const NUMERIC_TYPES = new Set(['integer', 'bigInt', 'float', 'double', 'decimal', 'real', 'number']);
 const DATE_TYPES = new Set(['date', 'dateOnly', 'datetime', 'timestamp']);
+const FORMULA_NUMERIC_DATA_TYPES = new Set(['integer', 'bigInt', 'double', 'decimal']);
 const MAX_FIELDS = 50;
 const MAX_FIELD_DEPTH = 4;
 const SAFE_FIELD = /^[A-Za-z_][A-Za-z0-9_]*$/;
@@ -36,12 +37,27 @@ function fieldType(field: any) {
   return String(field?.type || field?.options?.type || '').trim();
 }
 
+function formulaDataType(field: any) {
+  return String(field?.options?.dataType ?? (typeof field?.dataType === 'string' ? field.dataType : '')).trim();
+}
+
 function assertOperationAllowed(field: any, operation: SummaryFunction, t: ServerTranslate) {
   if (operation === 'count' || operation === 'countNonEmpty') return;
   const type = fieldType(field);
   const unsupported = () => new Error(
     t('Field {{field}} does not support this summary operation', { field: field.name }),
   );
+  // 公式字段不是运行时虚拟列：结果在保存记录时写进真实列，可以像普通字段一样聚合。
+  // 数值/日期仍按字段的存储类型限制，字符串模板、布尔等保持只允许计数。
+  if (type === 'formula') {
+    const storage = formulaDataType(field);
+    if (operation === 'sum' || operation === 'average') {
+      if (!FORMULA_NUMERIC_DATA_TYPES.has(storage)) throw unsupported();
+      return;
+    }
+    if (storage === 'date') return;
+    throw unsupported();
+  }
   if (operation === 'sum' || operation === 'average') {
     if (!NUMERIC_TYPES.has(type)) throw unsupported();
     return;

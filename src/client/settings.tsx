@@ -12,27 +12,37 @@ import { useSummaryTranslation } from './locale';
 
 const NUMERIC_TYPES = new Set(['integer', 'bigInt', 'float', 'double', 'decimal', 'real', 'number']);
 const DATE_TYPES = new Set(['date', 'dateOnly', 'datetime', 'timestamp']);
+const FORMULA_NUMERIC_DATA_TYPES = new Set(['integer', 'bigInt', 'double', 'decimal']);
 
 type Translate = (key: string) => string;
 
-function operationOptions(type: string, t: Translate) {
-  return [
+function operationOptions(type: string, field: any, t: Translate) {
+  const isFormula = type === 'formula';
+  const numeric = !isFormula && NUMERIC_TYPES.has(type);
+  const date = !isFormula && (NUMERIC_TYPES.has(type) || DATE_TYPES.has(type));
+  const options = [
     { label: t('None'), value: 'none' },
     { label: t('Count'), value: 'count' },
     { label: t('Count non-empty'), value: 'countNonEmpty' },
-    ...(NUMERIC_TYPES.has(type)
-      ? [
-          { label: t('Sum'), value: 'sum' },
-          { label: t('Average'), value: 'average' },
-        ]
-      : []),
-    ...(NUMERIC_TYPES.has(type) || DATE_TYPES.has(type)
-      ? [
-          { label: t('Maximum'), value: 'max' },
-          { label: t('Minimum'), value: 'min' },
-        ]
-      : []),
   ];
+  if (!isFormula) {
+    if (numeric) {
+      options.push({ label: t('Sum'), value: 'sum' }, { label: t('Average'), value: 'average' });
+    }
+    if (date) {
+      options.push({ label: t('Maximum'), value: 'max' }, { label: t('Minimum'), value: 'min' });
+    }
+  } else {
+    // 公式字段按存储类型放开：数值可合计/平均，日期可最大/最小。
+    const storage = String(field?.dataType || field?.options?.dataType || '');
+    if (FORMULA_NUMERIC_DATA_TYPES.has(storage)) {
+      options.push({ label: t('Sum'), value: 'sum' }, { label: t('Average'), value: 'average' });
+    }
+    if (storage === 'date') {
+      options.push({ label: t('Maximum'), value: 'max' }, { label: t('Minimum'), value: 'min' });
+    }
+  }
+  return options;
 }
 
 /** 显示精度选项：自动（跟随字段配置）与固定小数位数。 */
@@ -165,7 +175,7 @@ export const tableSummaryColumnSetting: any = {
     return {
       title: t('Summary method'),
       value: columnSchema?.['x-component-props']?.summaryOperation || 'none',
-      options: operationOptions(fieldType, t),
+      options: operationOptions(fieldType, collectionField, t),
       onChange(operation: SummaryFunction | 'none') {
         columnSchema['x-component-props'] = columnSchema['x-component-props'] || {};
         columnSchema['x-component-props'].summaryOperation = operation;
